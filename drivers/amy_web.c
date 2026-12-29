@@ -570,6 +570,8 @@ static const mp_rom_map_elem_t c_amy_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_pcm_len), MP_ROM_PTR(&c_amy_pcm_len_obj)},
     {MP_ROM_QSTR(MP_QSTR_audio_state), MP_ROM_PTR(&c_amy_audio_state_obj)},
     {MP_ROM_QSTR(MP_QSTR_ticks_ms), MP_ROM_PTR(&c_amy_ticks_ms_obj)},
+    /* amy.time_ms() looks its clock up under this name */
+    {MP_ROM_QSTR(MP_QSTR_time_ms), MP_ROM_PTR(&c_amy_ticks_ms_obj)},
     {MP_ROM_QSTR(MP_QSTR_resume), MP_ROM_PTR(&c_amy_resume_obj)},
     {MP_ROM_QSTR(MP_QSTR_audio_in), MP_ROM_PTR(&c_amy_audio_in_obj)},
     {MP_ROM_QSTR(MP_QSTR_pump), MP_ROM_PTR(&c_amy_pump_obj)},

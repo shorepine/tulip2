@@ -36,7 +36,7 @@ AMY_INIT = os.path.join(HERE, os.pardir, "amy", "amy", "__init__.py")
 # message (ticks schedules everything after it), HOST_CODES just before
 # patch_string, which stays last.
 HOST_LEADING = [("ticks", "HL")]
-HOST_CODES = [("sequencer_run", "zYI")]
+HOST_CODES = [("sequencer_run", "zYI"), ("tempo", "zBF")]
 
 
 def kw_map_list(path):

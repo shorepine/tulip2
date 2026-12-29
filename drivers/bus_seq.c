@@ -19,7 +19,7 @@ typedef struct {
 
 typedef struct {
     float bpm;
-    bool own_tempo;    /* set for this bus; otherwise it follows amy's global tempo */
+    bool own_tempo;    /* set for this bus; otherwise it follows the machine's tempo */
     bool running;
     uint32_t ticks;
     /* When the next tick falls, in samples on AMY's clock, with 16
@@ -47,6 +47,10 @@ static uint64_t now_q16(void) {
     return ((uint64_t)amy_global.total_blocks * AMY_BLOCK_SIZE) << 16;
 }
 
+/* The machine's tempo: what every sequencer without one of its own follows.
+ * It is kept here. AMY has no tempo. */
+static float machine_bpm = SEQ_DEFAULT_BPM;
+
 static uint64_t samples_per_tick_q16(float bpm) {
     float samples = (float)AMY_SAMPLE_RATE * 60.0f / (bpm * (float)SEQ_PPQ);
     if (samples < 1.0f) samples = 1.0f;
@@ -70,9 +74,9 @@ bool seq_init(int n_buses, int max_events) {
     free_hint = 0;
     last_now_q16 = 0;
     for (int b = 0; b < n_seqs; ++b) {
-        seqs[b].bpm = SEQ_DEFAULT_BPM;
+        seqs[b].bpm = machine_bpm;
         seqs[b].running = true;
-        seqs[b].samples_per_tick_q16 = samples_per_tick_q16(SEQ_DEFAULT_BPM);
+        seqs[b].samples_per_tick_q16 = samples_per_tick_q16(machine_bpm);
         seqs[b].next_q16 = seqs[b].samples_per_tick_q16;
         seqs[b].head = seqs[b].tail = -1;
     }
@@ -215,26 +219,22 @@ int seq_count(int bus) {
 
 void seq_set_tempo(int bus, float bpm) {
     if (seqs == NULL || !(bpm >= 0)) return;
-    char m[48];
     if (bpm == 0) {
         /* Follow the machine's again; seq_block_start picks it up. */
         if (!valid(bus)) return;
         LOCK();
         seqs[bus].own_tempo = false;
         UNLOCK();
-        snprintf(m, sizeof(m), "y%dj0Z", bus);
-        amy_add_message(m);
         return;
     }
     if (bus < 0) {
-        /* The machine's tempo: amy's global one, which every sequencer
-         * without a tempo of its own follows (seq_block_start). Buses that
-         * had their own give it up; amy's bus tempos are theirs to clear. */
+        /* The machine's tempo, which every sequencer without a tempo of
+         * its own follows (seq_block_start). Buses that had their own give
+         * it up. */
         LOCK();
         for (int b = 0; b < n_seqs; ++b) seqs[b].own_tempo = false;
+        machine_bpm = bpm;
         UNLOCK();
-        snprintf(m, sizeof(m), "j%.4fZ", (double)bpm);
-        amy_add_message(m);
         return;
     }
     if (!valid(bus)) return;
@@ -245,9 +245,6 @@ void seq_set_tempo(int bus, float bpm) {
      * takes over from the next one, so the phase does not jump. */
     seqs[bus].samples_per_tick_q16 = samples_per_tick_q16(bpm);
     UNLOCK();
-    /* The bus's fit players follow this sequencer. */
-    snprintf(m, sizeof(m), "y%dj%.4fZ", bus, (double)bpm);
-    amy_add_message(m);
 }
 
 float seq_tempo(int bus) { return valid(bus) ? seqs[bus].bpm : 0; }
@@ -341,10 +338,10 @@ void seq_block_start(void) {
             s->ticks = 0;
             s->next_q16 = now + s->samples_per_tick_q16;
         }
-        /* amy's `tempo` with no bus is the machine's, and reaches here by
-         * being read: the tick in progress keeps its length. */
-        if (!s->own_tempo && s->bpm != amy_global.tempo && amy_global.tempo > 0) {
-            s->bpm = amy_global.tempo;
+        /* The machine's tempo reaches here by being read: the tick in
+         * progress keeps its length. */
+        if (!s->own_tempo && s->bpm != machine_bpm) {
+            s->bpm = machine_bpm;
             s->samples_per_tick_q16 = samples_per_tick_q16(s->bpm);
         }
         if (!s->running) continue;
@@ -366,9 +363,18 @@ void seq_reset_hook(uint32_t flags) {
     if (flags & RESET_SEQUENCER) seq_clear(-1);
 }
 
-/* zY<0|1>: the machine's transport, every bus. */
+/* zY<0|1>: the machine's transport, every bus. zB<bpm>: the machine's
+ * tempo (tempo=); buses with a tempo of their own keep it. */
 uint16_t seq_wire_command_hook(char *arg) {
-    if (arg[0] != 'Y' || seqs == NULL) return 0;
+    if (seqs == NULL) return 0;
+    if (arg[0] == 'B') {
+        char *fend = arg + 1;
+        float bpm = strtof(arg + 1, &fend);
+        if (fend == arg + 1) return 0;
+        if (bpm > 0) { LOCK(); machine_bpm = bpm; UNLOCK(); }
+        return (uint16_t)(fend - arg);
+    }
+    if (arg[0] != 'Y') return 0;
     char *end = arg + 1;
     long run = strtol(arg + 1, &end, 10);
     if (end == arg + 1) return 0;

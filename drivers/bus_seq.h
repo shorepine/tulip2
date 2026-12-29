@@ -3,12 +3,11 @@
  * AMY plays a message at a time it is given and nothing more; repeating
  * patterns, tags, transport and tempo-per-pattern live here. There is one
  * sequencer for every AMY bus, each with its own tempo, transport and tick
- * count, so patterns at different tempos run side by side. A sequencer's
- * tempo is also its bus's tempo in AMY, which is what a `fit` sample on that
- * bus is timed against.
+ * count, so patterns at different tempos run side by side. AMY has no tempo
+ * and no ticks: a `fit` sample is given its length in milliseconds.
  *
  * The machine-wide wire messages keep working, through the hooks below:
- * `tempo` with no bus sets every sequencer that has no tempo of its own,
+ * `tempo` (zB) sets every sequencer that has no tempo of its own,
  * `sequencer_run` (zY) starts and stops them all, RESET_SEQUENCER clears
  * them all and RESET_TIMEBASE zeroes every count.
  *
@@ -51,10 +50,9 @@ bool seq_add(int bus, uint32_t tick, uint32_t period, uint32_t tag, bool has_tag
 void seq_clear_tag(int bus, uint32_t tag);
 void seq_clear(int bus);              /* every event on the bus; bus < 0 for all buses */
 
-/* A sequencer follows amy's global tempo until it is given one of its own,
- * which also becomes its bus's tempo in amy. A bpm of 0 gives it up, and it
- * follows again. bus < 0 sets the global one and has every sequencer follow
- * it again. */
+/* A sequencer follows the machine's tempo until it is given one of its
+ * own. A bpm of 0 gives it up, and it follows again. bus < 0 sets the
+ * machine's and has every sequencer follow it again. */
 void seq_set_tempo(int bus, float bpm);
 float seq_tempo(int bus);
 void seq_start(int bus);              /* bus < 0 for all */

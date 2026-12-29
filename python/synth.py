@@ -169,7 +169,7 @@ try:
     # it schedules everything after it. Keep in step with HOST_LEADING and
     # HOST_CODES in tools/gen_amy_kwmap.py, the C copy of the map.
     amy.add_wire_codes([("ticks", "HL")], leading=True)
-    amy.add_wire_codes([("sequencer_run", "zYI")])
+    amy.add_wire_codes([("sequencer_run", "zYI"), ("tempo", "zBF")])
     # amy.load_sample() copies PCM into AMY through its C API. The package
     # finds that by name in c_amy, but c_amy.pcm_alloc / pcm_write are
     # Tulip's own (drivers/pcm_mem.h) and take other arguments, so hand it

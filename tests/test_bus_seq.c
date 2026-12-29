@@ -178,19 +178,6 @@ static void test_transport(void) {
           "%u ticks in the second after start, want %.0f", seq_ticks(0) - at_stop, want);
 }
 
-static void test_tempo_sets_the_bus_tempo_in_amy(void) {
-    printf("a sequencer's tempo is its bus's tempo for fit\n");
-    restart();
-    char m[48];
-    snprintf(m, sizeof(m), "v0w%dp0y1Z", PCM);
-    msg(m);
-    seq_set_tempo(1, 87);
-    amy_simple_fill_buffer();
-    uint32_t want = (uint32_t)(60000000.0f / (87.0f * (float)AMY_SEQUENCER_PPQ));
-    CHECK(amy_us_per_tick_for_osc(0) == want, "an osc on bus 1 times fit at 87 bpm (%u us/tick)",
-          (unsigned)amy_us_per_tick_for_osc(0));
-}
-
 static void test_wire(void) {
     printf("the H wire command reaches the sequencers\n");
     restart();
@@ -234,7 +221,7 @@ static void test_machine_wide_messages(void) {
     printf("amy's machine-wide messages reach every sequencer\n");
     restart();
     seq_set_tempo(2, 60);              /* bus 2 has its own */
-    msg("j140Z");                      /* tempo= with no bus */
+    msg("zB140Z");                     /* tempo= */
     amy_simple_fill_buffer();
     amy_simple_fill_buffer();
     CHECK(seq_tempo(0) == 140 && seq_tempo(1) == 140, "buses without their own tempo follow tempo= (%.0f)", seq_tempo(0));
@@ -242,12 +229,12 @@ static void test_machine_wide_messages(void) {
     seq_set_tempo(2, 0);
     amy_simple_fill_buffer();
     amy_simple_fill_buffer();
-    CHECK(seq_tempo(2) == 140 && amy_global.bus[2]->tempo == 0, "a tempo of 0 gives it up, in amy too");
+    CHECK(seq_tempo(2) == 140, "a tempo of 0 gives it up");
     seq_set_tempo(2, 60);
     seq_set_tempo(-1, 100);
     amy_simple_fill_buffer();
     amy_simple_fill_buffer();
-    CHECK(seq_tempo(2) == 100 && amy_global.tempo == 100, "seq_set_tempo(-1) sets amy's and brings every bus back to it");
+    CHECK(seq_tempo(2) == 100 && seq_tempo(0) == 100, "seq_set_tempo(-1) sets the machine's and brings every bus back to it");
 
     msg("zY0Z");                       /* sequencer_run=0 */
     CHECK(!seq_running(0) && !seq_running(3), "sequencer_run=0 stops them all");
@@ -292,7 +279,6 @@ int main(void) {
     test_repeat_and_tags();
     test_two_tempos_at_once();
     test_transport();
-    test_tempo_sets_the_bus_tempo_in_amy();
     test_wire();
     test_note_off_survives_a_clear();
     test_machine_wide_messages();
