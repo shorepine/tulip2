@@ -47,6 +47,7 @@ import sys
 import surfer
 
 import panel
+import screensaver
 import splash
 import stings
 import prefs
@@ -86,20 +87,23 @@ WARN = surfer.rgb(240, 150, 120)
 ROWH = 26
 REBOOT_ARM = 240      # frames the reboot button stays armed (~4s at 60)
 
+SAVER_MINS = (0, 1, 5, 10, 20, 30, 60)
+
 # the category column down the left, and the page beside it
 SIDE_X, SIDE_Y = 16, 60
 SIDE_W = 172
 SIDE_ROW = 40                 # 6.0 mm on the panel: a row a finger can pick
 PAGE_X, PAGE_Y = SIDE_X + SIDE_W + 8, SIDE_Y
 PAGE_W, PAGE_H = W - PAGE_X - 16, H - PAGE_Y - 12
-CATEGORIES = ("Fonts", "Colours", "Startup", "WiFi & Time",
+CATEGORIES = ("Fonts", "Colours", "Startup", "Screensaver", "WiFi & Time",
               "World", "Taskbar", "Update", "Devices")
 
 # What `ui.open_settings(page)` may name — the words a CALLER uses, so
 # they are short and stable rather than the row's display string, which
 # is a wording choice this table exists to insulate against.
-PAGE_INDEX = {"fonts": 0, "colours": 1, "startup": 2, "wifi": 3, "time": 3,
-              "world": 4, "taskbar": 5, "update": 6, "devices": 7}
+PAGE_INDEX = {"fonts": 0, "colours": 1, "startup": 2, "screensaver": 3,
+              "wifi": 4, "time": 4, "world": 5, "taskbar": 6, "update": 7,
+              "devices": 8}
 
 
 class Sidebar:
@@ -209,9 +213,9 @@ class Settings(ui.App):
         # list standing near a panel. PANEL goes to the sidebar and to
         # the page rects both.
         tabs = Sidebar(root, CATEGORIES)
-        (fonts_p, colour_p, start_p, net_p, world_p,
+        (fonts_p, colour_p, start_p, saver_p, net_p, world_p,
          tb_p, upd_p, dev_p) = (tabs.page(i) for i in range(len(CATEGORIES)))
-        for p in (fonts_p, colour_p, start_p, net_p, world_p, tb_p,
+        for p in (fonts_p, colour_p, start_p, saver_p, net_p, world_p, tb_p,
                   upd_p, dev_p):
             p.add(surfer.rect(0, 0, PAGE_W, PAGE_H, PANEL))
 
@@ -240,7 +244,7 @@ class Settings(ui.App):
         FIELD = surfer.rgb(18, 18, 24)
         FIELD_ON = surfer.rgb(44, 54, 78)      # the focused one, visibly so
         self.ring = ui.Fields(on=FIELD_ON, off=FIELD)
-        pages = (fonts_p, colour_p, start_p, net_p, world_p, tb_p,
+        pages = (fonts_p, colour_p, start_p, saver_p, net_p, world_p, tb_p,
                  upd_p, dev_p)
 
         def on_page(parent):
@@ -523,6 +527,96 @@ class Settings(ui.App):
             self.try_boot = True
         try_b.callback = ask_try
         start_p.add(try_b)
+
+        # ----------------------------------------------------- screensaver
+        # Which one, and after how long. The files are found when the page
+        # is opened, so one downloaded a minute ago is in the list.
+        saver_p.add(surfer.label("screensaver", 20, 14, ACC, FONT_MID))
+        saver_p.add(surfer.label(
+            "covers a screen nobody is using, which would keep a ghost of it"
+            if panel.supported() else
+            "only comes up by itself on Tulip hardware; try it works here",
+            140, 18, DIM, FONT_SMALL))
+        saver_p.add(surfer.label("start after, in minutes", 20, 50, INK, FONT_SMALL))
+        mins_b = {}
+        for i, m in enumerate(SAVER_MINS):
+            b = surfer.button(20 + i * 84, 70, 76, 34, "")
+            b.callback = lambda _v, m=m: set_mins(m)
+            saver_p.add(b)
+            mins_b[m] = b
+
+        def set_mins(m=None):
+            if m is not None:
+                prefs.set("screensaver_mins", m)
+            for k, b in mins_b.items():
+                text = str(k or "never")
+                b.label = ("[%s]" % text
+                           if k == prefs.get("screensaver_mins") else text)
+
+        SV_W, SV_H = PAGE_W - 60, 220
+        svl = surfer.scrollview(20, 120, SV_W, SV_H)
+        saver_p.add(svl)
+        saver_rows = []              # (group, name, its rect, plain colour)
+
+        def saver_mark():
+            for _g, name, bg, plain in saver_rows:
+                bg.set_color(SEL_BG if name == prefs.get("screensaver") else plain)
+
+        def saver_tap(name):
+            down = [0, 0]
+
+            def touch(phase, x, y):
+                if phase == surfer.TOUCH_DOWN:
+                    down[0], down[1] = x, y
+                elif (phase == surfer.TOUCH_UP
+                      and abs(x - down[0]) < 6 and abs(y - down[1]) < 6):
+                    prefs.set("screensaver", name)
+                    saver_mark()
+            return touch
+
+        def saver_fill():
+            """Not from a touch: it rebuilds the rows."""
+            for row in saver_rows:
+                row[0].destroy()
+            del saver_rows[:]
+            found = screensaver.find()
+            names = [screensaver.BLANKER] + sorted(found)
+            cur = prefs.get("screensaver")
+            if cur not in names:
+                names.append(cur)
+            for i, name in enumerate(names):
+                plain = surfer.rgb(44, 44, 54) if i % 2 else surfer.rgb(38, 38, 47)
+                g = surfer.group(0, i * 44)
+                g.set_clip(SV_W, 44)
+                bg = surfer.rect(0, 0, SV_W, 42, plain)
+                g.add(bg)
+                g.add(surfer.label(screensaver.title(name), 14, 11, INK, FONT_MID))
+                g.add(surfer.label(
+                    "black, with the light off. Built in"
+                    if name == screensaver.BLANKER
+                    else found.get(name, "this file is gone"), 180, 14, DIM, FONT_SMALL))
+                g.on_touch = saver_tap(name)
+                svl.add(g)
+                saver_rows.append((g, name, bg, plain))
+            saver_mark()
+        self.saver_fill = saver_fill
+        self.saver_rows = saver_rows
+        self.try_saver = False
+
+        def ask_saver(_v):
+            self.try_saver = True
+        b = surfer.button(20, 354, 110, 34, "try it")
+        b.callback = ask_saver
+        saver_p.add(b)
+        saver_note = surfer.label("any key, touch or click ends it", 146, 363,
+                                  DIM, FONT_SMALL)
+        saver_p.add(saver_note)
+        self.saver_note = saver_note
+        saver_p.add(surfer.label(
+            "more: search for screensaver on TULIP WORLD, or write one and save "
+            "it as name.screensaver.py", 20, 408, DIM, FONT_SMALL))
+        set_mins()
+        saver_fill()
 
         # ------------------------------------------------- the backlight
         #
@@ -1219,6 +1313,8 @@ class Settings(ui.App):
             synth.send(volume=prefs.get("volume"))
             tz_show()
             self.usb_show()
+            set_mins()
+            saver_mark()
             say("defaults restored - not saved until you press save")
         reset_b.callback = do_reset
         slot_text()
@@ -1618,7 +1714,7 @@ class Settings(ui.App):
         self.usb_show = usb_show
 
         self.ui.view = {"tabs": tabs, "names": CATEGORIES,
-                        "pages": (fonts_p, colour_p, start_p, net_p,
+                        "pages": (fonts_p, colour_p, start_p, saver_p, net_p,
                                   world_p, tb_p, upd_p, dev_p)}
         # A caller may have asked for a particular page BEFORE this app
         # existed — ui.world_login() from a game that has never seen
@@ -1648,6 +1744,12 @@ class Settings(ui.App):
             splash.start(stings.preset(stings.STARTUP),
                          sound=bool(prefs.get("boot_sound", True)),
                          screen=bool(prefs.get("boot_screen", True)), bg=BG)
+        # once the finger is off the button, or lifting it would end it
+        if self.try_saver and not surfer.touches():
+            self.try_saver = False
+            screensaver.start()
+            self.saver_note.set_text(screensaver.error
+                                     or "any key, touch or click ends it")
         # THE TAB IS WHAT SOMEBODY OPENS, and `activate` is not it.
         # activate fires when the APP is presented; tapping through to
         # World inside a settings that was already up fires nothing, so
@@ -1666,6 +1768,8 @@ class Settings(ui.App):
                 self._world_show()
             elif self._tab_was == PAGE_INDEX["devices"]:
                 self.dev_opened()
+            elif self._tab_was == PAGE_INDEX["screensaver"]:
+                self.saver_fill()
         # THE FOCUSED FIELD ALONE gets the keyboard. `ti.key()` types
         # whether or not the caret is drawn — focus is a display flag,
         # not a filter — so feeding every field here is how one

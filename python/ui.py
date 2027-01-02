@@ -583,7 +583,7 @@ FROZEN_MODULES = ("amy", "amyboard", "anim", "appdata", "appicon",
                   "lowpoly", "midi", "midicontrol", "midimon", "music",
                   "nes", "net", "offscreen", "oscdemo", "padtest", "parallax", "pattern",
                   "pixie", "player", "prefs", "pulse", "rack", "sd", "sdbench", "servers",
-                  "screenshare", "settings", "shaders", "solitaire", "splash", "ssh",
+                  "screensaver", "screenshare", "settings", "shaders", "solitaire", "splash", "ssh",
                   "sshclient", "sshcrypt", "sting", "stings", "synth",
                   "task", "tasks",
                   "tb303", "tweens",
@@ -1870,6 +1870,19 @@ def _run_timers(scr, dt):
 KEYS_KEPT = 40
 
 
+_keys_left = 0                 # events put back last frame
+_keys_new = False
+
+
+def keys_seen():
+    """Has a key been pressed since this was last asked? The screensaver's
+    question, answered here because this is the one place that sees every
+    app's keys without taking them."""
+    global _keys_new
+    was, _keys_new = _keys_new, False
+    return was
+
+
 def _take_hotkeys():
     """Pull the host's own chords out of the key queue.
 
@@ -1898,7 +1911,13 @@ def _take_hotkeys():
     held = hold is not None and hold()
     quit_it = switch = False
     back = []
-    for k in surfer.keys():
+    global _keys_left, _keys_new
+    came = surfer.keys()
+    # more than were put back: an app that never reads its keys leaves the
+    # old ones there for ever, and those are not somebody typing
+    if len(came) > _keys_left:
+        _keys_new = True
+    for k in came:
         if k[0] == surfer.KEY_TEXT and k[1] == QUIT_KEY and not held:
             quit_it = True
             if _order and scr is not _order[0]:
@@ -1925,6 +1944,7 @@ def _take_hotkeys():
     # and ^Q were what did not fit.
     for k in back[:KEYS_KEPT]:
         surfer._key(k[0], k[1], k[2], k[3])
+    _keys_left = min(len(back), KEYS_KEPT)
     return quit_it, switch
 
 

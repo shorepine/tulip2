@@ -127,6 +127,7 @@ module("audiofile.py", base_path=PY)
 module("vumeter.py", base_path=PY)
 # ...and the startup screen that draws the tulip in time with it
 module("splash.py", base_path=PY)
+module("screensaver.py", base_path=PY)
 # the shared runtime of an EXPORTED beat — gamma9001's and pattern's
 # export buttons splice its template text into the module they write
 module("beatexport.py", base_path=PY)

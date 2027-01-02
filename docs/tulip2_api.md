@@ -2471,6 +2471,54 @@ name is gone after a restart. An app's own data belongs in
 
 ---
 
+## Screensavers
+
+After ten minutes with no touch, key, mouse or gamepad the screen goes to a
+screensaver, because an LCD left on one picture keeps a ghost of it. The
+app on screen keeps running underneath. Settings' Screensaver page picks
+which one and how long. `Blanker` is built in: black, with the light off.
+
+Yours is one file, `<name>.screensaver.py`, in your drawer or on the SD
+card:
+
+```python
+# drift.screensaver.py
+import screensaver, surfer
+
+class Drift(screensaver.Screensaver):
+    fps = 20                          # how often frame() runs, at most
+
+    def build(self):
+        self.colour = surfer.rgb(0, 90, 160)
+
+    def frame(self):
+        x = int(self.now * 40) % self.w
+        self.img.fill(0, 0, 0, self.w, self.h)
+        self.img.fill(self.colour, x, 200, 40, 40)
+```
+
+| | |
+|---|---|
+| `self.img` | the whole screen, task bar too: an RGB565 Image, black to start with, shown after every `frame()` |
+| `self.w`, `self.h` | its size |
+| `self.now` | seconds since it started |
+| `closing()` | optional: free what `build()` made |
+
+Keep it mostly dark and keep it moving. A file that raises is replaced by
+Blanker, and the traceback is printed. `morph.screensaver.py` on TULIP
+WORLD is a full example, with its picture worked out in C. Upload yours
+from the world app and it is tagged `screensaver`, by its file name.
+
+```python
+import screensaver
+screensaver.start()                         # the chosen one, now
+screensaver.start("drift.screensaver.py")
+self.ui.keep_awake = True                   # in an app: never cover me
+```
+
+It comes up by itself only on Tulip hardware, and not while the screen is
+being sent out as a USB camera.
+
 ## Screenshots
 
 ```python

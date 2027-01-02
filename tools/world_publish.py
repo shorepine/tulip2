@@ -34,6 +34,10 @@ that will not run is REPORTED and, with --apply, NOT uploaded: this is
 the official account, and a broken app under it is worse than a missing
 one.
 
+A SCREENSAVER (`<name>.screensaver.py`) goes up as the one file it is, and
+that name is what TULIP WORLD tags it by. `world_publish.py
+morph.screensaver` names one.
+
 Uploads go through the operator's route (`/api/world/admin/upload`, the
 admin token from .env) rather than by signing in as shorepine, so the
 account's password is only ever needed by a person. `--register` makes
@@ -67,6 +71,7 @@ DESCR = {
     "xmas":      "a drive through the snow at night, to Jingle Bells",
     "amyload":   "a sprite on the move beside a rising Juno chord, and "
                  "what every step of it costs the machine",
+    "morph.screensaver": "a screensaver: a slow glowing line on black",
     "nodes":     "a touch node editor: oscillators, a mixer and patch cords",
     "paint":     "a multitouch scribble pad, for looking at the touchscreen",
     "pipes":     "Pipe Dream: lay the pipe before the water gets there",
@@ -105,10 +110,12 @@ work = os.getenv("PUBLISH_WORK")
 out = []
 for name in json.loads(open(work + "/jobs.json").read()):
     folder = work + "/" + name
-    rec = {"name": name, "app": appshot.looks_like_app(folder),
+    saver = name.endswith(".screensaver")
+    rec = {"name": name, "app": saver or appshot.looks_like_app(folder),
            "shot": None, "note": ""}
     if rec["app"]:
-        png, note = appshot.shoot(folder)
+        png, note = (appshot.shoot_saver(folder + "/" + name + ".py") if saver
+                     else appshot.shoot(folder))
         rec["note"] = note
         if png is not None:
             with open(work + "/" + name + ".shot.png", "wb") as f:
@@ -174,8 +181,11 @@ def stage(names):
     for n in names:
         d = os.path.join(STAGE, n)
         os.makedirs(d)
+        saver = n.endswith(".screensaver")
         shutil.copy(os.path.join(ROOT, "worldapps", n + ".py"),
-                    os.path.join(d, "main.py"))
+                    os.path.join(d, n + ".py" if saver else "main.py"))
+        if saver:
+            continue
         for rel in EXTRAS.get(n, ()):
             src = os.path.join(ROOT, rel)
             if not os.path.exists(src):
@@ -248,17 +258,23 @@ def upload(server, token, name, rec, quiet=False):
     hdr = {"X-Admin-Token": token, "Content-Type": "application/octet-stream"}
     q = {"owner": OWNER, "name": name, "kind": "folder",
          "descr": DESCR.get(name, ""), "app": "1", "built_on": version()}
+    saver = name.endswith(".screensaver")
+    if saver:
+        q.update(name=name + ".py", kind="file", app="0")
     if quiet:
         q["quiet"] = "1"            # no post in the Discord channel
     q = urllib.parse.urlencode(q)
     code, said = post("%s/api/world/admin/upload?%s" % (server, q),
-                      tar_folder(name), hdr)
+                      open(os.path.join(STAGE, name, name + ".py"), "rb").read()
+                      if saver else tar_folder(name), hdr)
     if code != 200:
         return "upload %d %s" % (code, said[:160].decode("utf-8", "replace"))
     item = json.loads(said)["id"]
     notes = ["#%d" % item]
-    icon = open(os.path.join(STAGE, name, "icon.png"), "rb").read()
-    extras = [("icon", icon)]
+    extras = []
+    if not saver:
+        extras.append(("icon", open(os.path.join(STAGE, name, "icon.png"),
+                                    "rb").read()))
     if rec.get("shot"):
         extras.append(("shot", open(os.path.join(STAGE, rec["shot"]),
                                     "rb").read()))

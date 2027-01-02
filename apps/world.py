@@ -76,6 +76,7 @@ import time
 
 import appicon
 import appshot
+import screensaver
 import surfer
 import ui
 import worldnet
@@ -291,6 +292,12 @@ def _tab(emoji, word):
     nothing downstream could detect."""
     ch = surfer.emoji(emoji)
     return ("%s %s" % (ch, word)) if ch else word
+
+
+def _is_saver(it):
+    """Is this board item a screensaver? Its name is the tag."""
+    return (it.get("kind") == "file"
+            and screensaver.is_screensaver(it.get("name", "")))
 
 
 def _is_tx(it):
@@ -564,6 +571,8 @@ class World(ui.App):
             # to where an `app` pill would start, pill or no pill, so
             # the cut lands in one column down the list.
             room = ((W - 300 if wide else W - 108) - PILL_W - 12) - 14 - nx
+            if self._row_tag(it) == "screensaver":
+                room -= 60              # the long pill
             row.add(_fit_px(it["descr"] or "-", room, nx, 25, C_DIM))
             # W-300, NOT W-240: the age used to be "just now" and is
             # "13 minutes ago" since the room learned to say seconds and
@@ -659,6 +668,8 @@ class World(ui.App):
         """
         if _is_tx(it):
             return "tx"
+        if _is_saver(it):
+            return "screensaver"
         return "app" if it.get("app") else None
 
     def detail_shot(self):
@@ -1009,6 +1020,7 @@ class World(ui.App):
         # and "app" says what it IS.
         self.d_meta_text = ("%s  -  %s  -  %d download%s%s"
                             % ("exclusive app" if _is_tx(it)
+                               else "screensaver" if _is_saver(it)
                                else "app" if it.get("app") else it["kind"],
                                _size(it["bytes"]),
                                it["gets"], "" if it["gets"] == 1 else "s",
@@ -1321,6 +1333,13 @@ class World(ui.App):
         report = report or self.dnote
         if name.lower().endswith(".tx"):
             return self.do_run_tx(ui.tx_path(name), report)
+        if screensaver.is_screensaver(name):
+            path = screensaver.find().get(name)
+            if path is None:
+                return report("%s is not in your drawer" % _fit(name, 30))
+            ok = screensaver.start(path)
+            return report("choose it in settings, Screensaver" if ok
+                          else screensaver.error)
         if not self._runnable(name):
             return report("downloaded - but %s is not an app, so there "
                           "is nothing to run" % _fit(name, 30))
@@ -1599,6 +1618,9 @@ class World(ui.App):
                 return ("an exclusive app -- it will be run for a moment "
                         "for a picture" + ("" if worldnet._icon_bytes(path)
                                            else ". No icon in it"))
+            if screensaver.is_screensaver(path):
+                return ("a screensaver -- it goes up tagged `screensaver`, "
+                        "with a picture")
             return "a file -- TULIP WORLD shows these with a page icon"
         if self.u_app:
             return ("a Tulip app -- it will be run once for a picture, "
@@ -1682,6 +1704,10 @@ class World(ui.App):
                 self.unote(note)
         elif self.u_tx and self.u_shot is None:
             self.u_shot, note = appshot.shoot_tx(self.upload_path)
+            if self.u_shot is None:
+                self.unote(note)
+        elif screensaver.is_screensaver(self.upload_path) and self.u_shot is None:
+            self.u_shot, note = appshot.shoot_saver(self.upload_path)
             if self.u_shot is None:
                 self.unote(note)
         self.unote("sending ...")

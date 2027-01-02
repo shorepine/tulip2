@@ -17,6 +17,7 @@ import audiofile
 import wifi
 import bt
 import ui
+import screensaver
 try:
     import usbdisk          # the USB gadget's disks; device builds only
 except ImportError:
@@ -1387,7 +1388,7 @@ def _mouse_tick():
     if m is not None:
         try:
             import splash
-            if splash.running():
+            if splash.running() or screensaver.running():
                 m = None
         except ImportError:
             pass
@@ -2577,6 +2578,12 @@ def main():
         # poll here — take what is there, never wait for what is not.
         if audiodev is not None:
             audiodev.poll()
+        # ...and the screensaver, which counts the time since anybody did
+        # anything. After everything above that can bring a key (Bluetooth,
+        # the terminal) and before ui.tick(), so the one that wakes the
+        # machine is not also typed into the app.
+        screensaver.tick(_mouse() if _mouse is not None else None,
+                         _usb_display is not None and _usb_image is None)
         t2 = time.ticks_us() if prof else 0
         if bp:
             bp.append(time.ticks_us())

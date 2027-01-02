@@ -297,7 +297,8 @@ def launcher_groups():
 
 def world_apps():
     d = os.path.join(ROOT, "worldapps")
-    return sorted(f[:-3] for f in os.listdir(d) if f.endswith(".py"))
+    return sorted(f[:-3] for f in os.listdir(d) if f.endswith(".py")
+                  and not f.endswith(".screensaver.py"))
 
 
 # One line per shipped app, for the gallery. The world apps' lines are

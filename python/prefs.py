@@ -45,6 +45,11 @@ DEFAULTS = {
     # settings' Startup category has the two switches.
     "boot_sound": True,
     "boot_screen": True,
+    # The screensaver (python/screensaver.py): "Blanker", which is built
+    # in, or the name of a .screensaver.py file in the drawer or on the
+    # card. Minutes with no input before it comes up; 0 is never.
+    "screensaver": "Blanker",
+    "screensaver_mins": 10,
     "wifi_ssid": "",
     "wifi_password": "",
     # A Bluetooth LE keyboard over the C6's radio (python/bt.py). OFF

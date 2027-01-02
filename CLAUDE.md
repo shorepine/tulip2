@@ -3933,6 +3933,25 @@ Three things the first renders settled, so nobody re-finds them:
   `import tulip` section below); the render tool orders its imports
   for that and says so.
 
+## The screensaver
+
+`python/screensaver.py`, 2027-01-02, because a prompt left up overnight
+ghosted the Elecrow's LCD. Blanker (black, backlight 0) is built in;
+any other is a `<name>.screensaver.py` file, exec'd, never imported.
+
+- **It is ticked from tulip.py right before `ui.tick()`**, after
+  Bluetooth and the terminal have had their polls, so the key that wakes the machine is taken before an app
+  sees it. The layer is a clipped group with a handler, for the touch.
+- **Keys are seen by `ui._take_hotkeys`** (`ui.keys_seen()`), which counts
+  MORE than it put back last frame: an app that never reads its keys
+  leaves them queued for ever.
+- **A gap of 2 s between ticks restarts the count**: that was an exclusive
+  program, not an idle machine.
+- Never by itself on a desktop or the web, while the screen is a USB
+  camera, or over a screen with `keep_awake`.
+- **On TULIP WORLD the file name is the tag**, `.tx`'s rule, so the server
+  knows nothing about it. `worldapps/morph.screensaver.py` is the example.
+
 ## synth.py — who owns which AMY number
 
 AMY's numbers are GLOBAL. `amy.send(synth=5, ...)` reconfigures synth 5

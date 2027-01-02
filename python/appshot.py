@@ -207,6 +207,15 @@ def shoot_tx(path):
     return png, "ran it and took a picture"
 
 
+def shoot_saver(path):
+    """`shoot()` for a .screensaver.py file: (png_or_None, note)."""
+    try:
+        import screensaver
+        return screensaver.shot(path), "ran it and took a picture"
+    except Exception as e:              # noqa: BLE001
+        return None, "no picture - it did not run (%s)" % e
+
+
 def _same_folder(a, b):
     """Are these two paths the same main.py? By IDENTITY where the
     filesystem gives one (edit.reload's lesson: on macOS /tmp is a
