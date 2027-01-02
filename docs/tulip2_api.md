@@ -2552,7 +2552,32 @@ Draw into that rectangle and the computer sees a camera called
 `Tulip 2 Screen` showing just that. Small windows are cheap; the whole
 screen is not. The size rounds down to 16x8 blocks, and it returns the
 `(x, y, w, h)` used (None where there is no gadget). The window goes
-away when your app quits. `apps/lifetv.py` is the worked example.
+away when your app quits. `apps/screenshare.py` is a worked example.
+
+**A picture that is not on the screen.** A visualizer that only the
+computer sees can skip the Tulip's screen and keep the time drawing on
+it would take, about 24 ms a frame at 1024x600 and 3 ms at 320x240. Give
+the camera two images and draw each frame in the one it hands you:
+
+```python
+class Viz(ui.App):
+    def build(self):
+        self.pair = (surfer.image_new(512, 296), surfer.image_new(512, 296))
+        for img in self.pair:
+            self.ui.own(img)
+        tulip.usb_display(image=self.pair)
+
+    def frame(self):
+        img = tulip.usb_image()     # the one not being sent
+        c_shade.render(img, c_shade.PLASMA, self.ui.now())
+        return True
+```
+
+Draw the whole picture each time, since `usb_image()` holds an older
+frame. One image works too (`image=img`), but then your app waits while
+each frame is turned into a JPEG. The images are plain RGB565, no bigger
+than 1024x600; sizes round down to 16x8 blocks. The screen is free for
+your controls. `apps/offscreen.py` is the worked example.
 
 **On a TV.** A USB-camera-to-HDMI converter on the same port shows the
 window on any HDMI screen, with the Tulip's sound:
@@ -2744,7 +2769,7 @@ one tap away in the `world` app. [Pictures of all of them](gallery.md).
 | *Demos* | |
 | **[forest](img/forest.png)** | an elf in a scrolling forest |
 | **[isostage](img/isostage.png)** | an isometric platformer diorama that plays itself |
-| **[lifetv](img/lifetv.png)** | Conway's Life, sent out as a USB camera |
+| **[offscreen](img/offscreen.png)** | a visualizer only the computer sees, sent out as a USB camera |
 | **[lowpoly](img/lowpoly.png)** | spinning low-poly 3D models |
 | **[oscdemo](img/oscdemo.png)** | a choir sung by an oscillator written in C (`examples/osc.c`) |
 | **[pulse](img/pulse.png)** | colour cycling with A8 tints |

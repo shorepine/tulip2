@@ -246,7 +246,7 @@ module("isostage_models.py", base_path=GEN)
 # bloom, crt, grade, sobel, feedback). C is drivers/shade.c and
 # drivers/fire.c; this is the whole Python side and there is no art
 module("shaders.py", base_path=APPS)
-module("lifetv.py", base_path=APPS)
+module("offscreen.py", base_path=APPS)
 module("screenshare.py", base_path=APPS)
 # Klondike and Golf, with Kenney's deck baked into one atlas
 module("solitaire.py", base_path=APPS)

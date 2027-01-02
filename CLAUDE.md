@@ -77,7 +77,7 @@ that our copies of those apps import.
 
 The launcher is a curated set, `ui.LAUNCHER_GROUPS`: Music (amyboard,
 audioview, gamma9001, midicontrol, midimon, pattern, player, rack, tb303,
-voices), Demos (forest, isostage, lifetv, lowpoly, oscdemo, pulse, shaders,
+voices), Demos (forest, isostage, lowpoly, offscreen, oscdemo, pulse, shaders,
 tweens, widgets, parallax), Games (nes, solitaire), Dev (atlas,
 editor, pixie, ssh, tasks, padtest, fontshow, screenshare, hwtest -- the
 factory hardware test, docs/hardware/elecrow_factory_test.md --
@@ -10557,8 +10557,18 @@ second call replaces the first, one camera; its POSITION is not, so
 JPEG engine's 16x8 blocks and `config()` says what was used. The window
 belongs to the app on screen when it asked and goes when that app
 quits (`_usb_display_poll` in the host tick), so nothing has to
-remember to turn it off. `apps/lifetv.py` is the demo: Life in colour
-in a 320x240 box, the controls beside it never on camera.
+remember to turn it off. `apps/offscreen.py` is the demo of
+`image=`, below, and replaced lifetv, whose Life was drawn on the screen.
+
+**`image=` SENDS AN IMAGE THAT NEED NOT BE ON THE SCREEN**, and with two
+of them the JPEG is made on a task of its own (`uvc_enc`, PSRAM stack)
+while the app draws in the other; `tulip.usb_image()` is the one to draw
+in. The staging copy of a window is encoded there too. Measured on the
+Elecrow 2027-01-01 with QuickTime watching at the 20 fps it asks for, an
+app spending 20 ms a frame: 1024x600 on the screen 16.8 fps, one image
+31.6, a pair 38.3; 320x240 30.0, 40.4, 41.1. Drawing the picture on the
+screen is the cost, 24 ms a full-size frame. C is handed the image every
+tick and keeps no pointer past the frame it is encoding.
 
 **`hdmi=True` IS FOR A UVC-TO-HDMI CONVERTER, AND IT TURNS MIDI OFF.**
 Measured 2027-01-01 on the Elecrow with one converter, a 1 kHz tone

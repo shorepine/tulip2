@@ -305,6 +305,24 @@ def draw_onair():
     return w, h, bytes(px)
 
 
+def draw_offscreen():
+    """Plasma behind a white play triangle."""
+    import math
+    w, h = 128, 104
+    px = bytearray(w * h * 4)
+    for y in range(h):
+        for x in range(w):
+            v = (math.sin(x / 17) + math.sin(y / 13) + math.sin((x + y) / 21)) / 6
+            c = tuple(int(128 + 110 * math.sin(6.283 * (v + k))) for k in (0, .33, .66))
+            if 46 < x < 92 and abs(y - 52) < (92 - x) * 0.6:
+                c = (255, 255, 255)
+            dx = max(16 - x, x - (w - 17), 0)
+            dy = max(16 - y, y - (h - 17), 0)
+            if dx * dx + dy * dy <= 256:
+                px[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes(c + (255,))
+    return w, h, bytes(px)
+
+
 def draw_smiley():
     """The acid house smiley: yellow, black, tall eyes."""
     n = 112
@@ -328,6 +346,7 @@ DRAWN = {"draw:terminal": draw_terminal, "draw:friend": draw_friend,
          "draw:pattern": draw_pattern, "draw:rack": draw_rack,
          "draw:player": draw_player,
          "draw:xmas": draw_xmas, "draw:onair": draw_onair,
+         "draw:offscreen": draw_offscreen,
          "draw:smiley": draw_smiley}
 
 # app -> (art, why). The WHY is not decoration: the next person to look
@@ -388,6 +407,7 @@ PICKS = [
     ("cvgate",      G % 76,  "a memory stick, which is mostly pins"),
     ("cvnote",      G % 108, "a flask: an experiment"),
     ("cvscope",     G % 111, "a microscope: looking at the jacks"),
+    ("offscreen",   "draw:offscreen", "plasma with a play button: drawn"),
     ("screenshare", "draw:onair", "a red screen, broadcasting: drawn"),
 ]
 

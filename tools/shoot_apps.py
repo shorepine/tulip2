@@ -74,7 +74,7 @@ SETUP = {
     "oscdemo": ("oscdemo", "", 45),
     "shaders": ("shaders", "", 45),
     "tweens": ("tweens", "", 60),
-    "lifetv": ("lifetv", "", 60),
+    "offscreen": ("offscreen", "", 60),
     "solitaire": ("solitaire", "", 30),
     "nes": ("nes", "", 120),                 # the fallback cart's title screen
     "gamma9001": ("gamma9001", "", 30),
@@ -319,7 +319,7 @@ DESCR = {
     "voices": "Juno-6 and DX7 patches on a multitouch keyboard",
     "forest": "an elf in a scrolling forest",
     "isostage": "an isometric platformer diorama that plays itself",
-    "lifetv": "Conway's Life, sent out as a USB camera",
+    "offscreen": "a visualizer only the computer sees, sent out as a USB camera",
     "lowpoly": "spinning low-poly 3D models",
     "oscdemo": "a choir sung by an oscillator written in C",
     "pulse": "colour cycling with tinted masks",

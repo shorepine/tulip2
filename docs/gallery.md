@@ -32,8 +32,8 @@ Every app, as the machine draws it. Made by `make shots`.
 |---|---|
 | ![forest](img/forest.png) | **forest**<br>an elf in a scrolling forest |
 | ![isostage](img/isostage.png) | **isostage**<br>an isometric platformer diorama that plays itself |
-| ![lifetv](img/lifetv.png) | **lifetv**<br>Conway's Life, sent out as a USB camera |
 | ![lowpoly](img/lowpoly.png) | **lowpoly**<br>spinning low-poly 3D models |
+| ![offscreen](img/offscreen.png) | **offscreen**<br>a visualizer only the computer sees, sent out as a USB camera |
 | ![oscdemo](img/oscdemo.png) | **oscdemo**<br>a choir sung by an oscillator written in C |
 | ![pulse](img/pulse.png) | **pulse**<br>colour cycling with tinted masks |
 | ![shaders](img/shaders.png) | **shaders**<br>procedural drawing: fire, noise, plasma, filters |

@@ -1422,15 +1422,21 @@ def _mouse_tick():
 
 
 _usb_display = None          # (screen, x, y, w, h) while a window is broadcast
+_usb_image = None            # ...and the Image sent instead of the screen, if any
+_usb_pair = None             # ...or both of them, when it was given two
+_usb_asked = False           # the app has drawn in _usb_image, or is about to
+_usb_args = None             # ...and what the computer was told about it
 
 
-def usb_display(x=None, y=0, w=320, h=240, quality=75, fps=60, hdmi=False):
+def usb_display(x=None, y=0, w=320, h=240, quality=75, fps=60, hdmi=False,
+                image=None):
     """Broadcast a WINDOW of this screen as a USB camera. Returns the
     (x, y, w, h) actually used, or None on a build with no gadget.
 
         tulip.usb_display(40, 60)                  # a 320x240 window at 40,60
         tulip.usb_display(40, 60, 640, 480, quality=60, fps=30)
         tulip.usb_display(0, 0, 1024, 600, quality=40, hdmi=True)   # to a TV
+        tulip.usb_display(image=img)               # a picture that is NOT on screen
         tulip.usb_display()                        # ...off again
 
     Draw into that rectangle with the ordinary surfer calls and it goes
@@ -1454,19 +1460,53 @@ def usb_display(x=None, y=0, w=320, h=240, quality=75, fps=60, hdmi=False):
     with the picture, and USB MIDI is off the port while the window is
     up, back when it goes. The converter measured (2027-01-01) ignores
     the Tulip's sound whenever MIDI is there; serial and the disk do not
-    bother it."""
-    global _usb_display, _usb_hdmi
+    bother it.
+
+    `image=` sends one of the app's own RGB565 Images, whole, and the
+    image need not be on the screen: what the compositor would have spent
+    on it is the app's. Write its pixels in `frame()` and that is all;
+    the camera takes it after every frame. Calling again with another
+    image of the same size and the same settings only swaps the picture,
+    with no pause.
+
+    GIVE IT TWO and the JPEG is made in the background, which is 8 ms of
+    a full-size frame back:
+
+        tulip.usb_display(image=(a, b))
+        img = tulip.usb_image()       # every frame: the one to draw in
+
+    `usb_image()` is always the one that is not being sent. It changes
+    only when a frame has been taken, and it holds the frame before last,
+    so draw the whole picture each time."""
+    global _usb_display, _usb_hdmi, _usb_image, _usb_args, _usb_pair
+    pair = None
+    if isinstance(image, (tuple, list)):
+        pair = (image[0], image[1])
+        image = pair[0]
+        if (pair[1].w, pair[1].h, pair[1].format) != (image.w, image.h, image.format):
+            raise ValueError("the two images must be the same size")
     try:
         import c_usb
     except ImportError:
         return None
+    if image is not None:
+        if image.format != 0:             # surfer.image_new(w, h)
+            raise ValueError("usb_display needs an RGB565 image")
+        x, y, w, h = 0, 0, image.w, image.h
+        if w > W or h > H or w < 16 or h < 8:
+            raise ValueError("the image must be 16x8 to %dx%d" % (W, H))
     if x is None or x is False:
         if _usb_display is not None:
-            _usb_display = None
+            _usb_display = _usb_image = _usb_args = _usb_pair = None
             _usb_hdmi = False
             c_usb.start(**_usb_classes())
         return None
+    args = (ui.asking(), w, h, quality, fps, bool(hdmi))
+    if image is not None and _usb_image is not None and args == _usb_args:
+        _usb_image, _usb_pair = image, pair
+        return _usb_display[1:]
     _usb_hdmi = bool(hdmi)
+    _usb_image, _usb_args, _usb_pair = image, args, pair
     c_usb.start(video=True, quality=int(quality), fps=int(fps),
                 x=int(x), y=int(y), w=int(w), h=int(h), **_usb_classes())
     cfg = c_usb.config()
@@ -1474,6 +1514,25 @@ def usb_display(x=None, y=0, w=320, h=240, quality=75, fps=60, hdmi=False):
     # the one before this one, and the window must die with the asker
     _usb_display = (ui.asking(), cfg["x"], cfg["y"], cfg["w"], cfg["h"])
     return _usb_display[1:]
+
+
+def usb_image():
+    """The image to draw the next camera frame in, None when the camera
+    is showing the screen. See usb_display(image=...)."""
+    global _usb_asked
+    _usb_asked = True
+    return _usb_image
+
+
+def _usb_other():
+    return _usb_pair[1] if _usb_image is _usb_pair[0] else _usb_pair[0]
+
+
+def _usb_flip():
+    """a frame of the pair was taken: the app draws in the other now"""
+    global _usb_image, _usb_asked
+    _usb_image = _usb_other()
+    _usb_asked = False
 
 
 def _usb_display_poll():
@@ -2433,7 +2492,14 @@ def main():
         # moment a picture of it has no tear in it (drivers/usb_gadget.c,
         # the UVC section). A no-op unless a computer is watching.
         if usb_video is not None:
-            usb_video()
+            if _usb_pair is None:
+                usb_video(_usb_image)
+            elif not _usb_asked:
+                # nothing new drawn (the app is behind another, say): the
+                # last picture again, or the two old ones would flicker
+                usb_video(_usb_other(), True)
+            elif usb_video(_usb_image, True):
+                _usb_flip()
             _usb_display_poll()
         if bp:
             bp.append(time.ticks_us())

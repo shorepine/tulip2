@@ -1570,29 +1570,81 @@ static bool uvc_encoder_up(void)
     return true;
 }
 
+/* ENCODING IN THE BACKGROUND, where the pixels will hold still for it.
+ * The JPEG block does the work and the caller only waited, 8 ms of a
+ * 1024x600 frame. So a source nobody will draw over -- the staging copy,
+ * or the half of a pair of images the app is not on -- goes to a task of
+ * its own. The task's stack is PSRAM (internal RAM is the thing this
+ * board has none of) and it is made on first use; if it cannot be, the
+ * frame is encoded here as before. One job at a time: uvc_busy is the
+ * encoder's, uvc_in_flight covers the wire as well. */
+static struct { const uint8_t *src; uint32_t need, w, h, quality; } uvc_job;
+static volatile bool uvc_busy;
+static TaskHandle_t uvc_task;
+
+static void uvc_encode(void)
+{
+    jpeg_encode_cfg_t cfg = {
+        .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
+        .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
+        .image_quality = uvc_job.quality,
+        .width = uvc_job.w,
+        .height = uvc_job.h,
+    };
+    uint32_t n = 0;
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t err = jpeg_encoder_process(uvc_enc, &cfg, uvc_job.src, uvc_job.need,
+                                         uvc_out, (uint32_t)uvc_out_sz, &n);
+    S.uvc_encode_us = (uint32_t)(esp_timer_get_time() - t0);
+    /* in flight BEFORE the transfer: its completion clears it, on the
+     * USB task, and may come before this returns */
+    if (err != ESP_OK || n == 0) {
+        S.uvc_err = (uint32_t)err;
+        S.uvc_fail++;
+        uvc_in_flight = false;
+    } else if (tud_video_n_frame_xfer(0, 0, uvc_out, n)) {
+        S.uvc_frames++;
+        S.uvc_bytes += n;
+    } else {
+        S.uvc_fail++;
+        uvc_in_flight = false;
+    }
+    uvc_busy = false;
+}
+
+static void uvc_encode_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        uvc_encode();
+    }
+}
+
 /* One frame: photograph the screen, encode, hand it to the driver.
  * Called from c_usb.video_tick() on the MicroPython task (see above);
  * returns at once when nothing is streaming or the last frame has not
- * gone yet. */
-static void uvc_push(void)
+ * gone yet. `fb` is what to photograph: NULL for the screen, or an app's
+ * own image that never goes on it. `still` promises nobody draws in fb
+ * until this frame has gone. True if a frame was started. */
+static bool uvc_push(const uint8_t *fb, int32_t stride, int fw, int fh, bool still)
 {
-    if (!uvc_on || uvc_in_flight || !tud_video_n_streaming(0, 0))
-        return;
+    if (!uvc_on || uvc_busy || uvc_in_flight || !tud_video_n_streaming(0, 0))
+        return false;
     int64_t now = esp_timer_get_time();
     uint32_t gap = uvc_cap_us > uvc_interval_us ? uvc_cap_us : uvc_interval_us;
     if (now < uvc_due_us)
-        return;
+        return false;
     uvc_due_us = (now - uvc_due_us > (int64_t)gap) ? now + gap : uvc_due_us + gap;
-    int32_t stride = 0;
-    int fw = 0, fh = 0;
-    const uint8_t *fb = tulip_p4_fb(&stride, &fw, &fh);
+    if (fb == NULL)
+        fb = tulip_p4_fb(&stride, &fw, &fh);
     if (fb == NULL || uvc_w > fw || uvc_h > fh) {
         S.uvc_fail++;
-        return;
+        return false;
     }
     if (!uvc_encoder_up()) {
         S.uvc_fail++;
-        return;
+        return false;
     }
     /* the window, clamped onto the screen (video_window() may move it
      * live and is not told the screen's size) */
@@ -1610,38 +1662,31 @@ static void uvc_push(void)
             uvc_stage_sz = uvc_stage ? need : 0;
             if (!uvc_stage) {
                 S.uvc_fail++;
-                return;
+                return false;
             }
         }
         size_t row = (size_t)uvc_w * 2;
         for (int r = 0; r < uvc_h; r++)
             memcpy(uvc_stage + r * row, fb + (size_t)(y + r) * stride + (size_t)x * 2, row);
         src = uvc_stage;
+        still = true;
     }
-    jpeg_encode_cfg_t cfg = {
-        .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
-        .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
-        .image_quality = uvc_quality,
-        .width = (uint32_t)uvc_w,
-        .height = (uint32_t)uvc_h,
-    };
-    uint32_t n = 0;
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t err = jpeg_encoder_process(uvc_enc, &cfg, src, (uint32_t)need,
-                                         uvc_out, (uint32_t)uvc_out_sz, &n);
-    S.uvc_encode_us = (uint32_t)(esp_timer_get_time() - t0);
-    if (err != ESP_OK || n == 0) {
-        S.uvc_err = (uint32_t)err;
-        S.uvc_fail++;
-        return;
-    }
-    if (tud_video_n_frame_xfer(0, 0, uvc_out, n)) {
-        uvc_in_flight = true;
-        S.uvc_frames++;
-        S.uvc_bytes += n;
-    } else {
-        S.uvc_fail++;
-    }
+    uvc_job.src = src;
+    uvc_job.need = (uint32_t)need;
+    uvc_job.w = (uint32_t)uvc_w;
+    uvc_job.h = (uint32_t)uvc_h;
+    uvc_job.quality = uvc_quality;
+    uvc_busy = uvc_in_flight = true;
+    if (still && uvc_task == NULL &&
+        xTaskCreatePinnedToCoreWithCaps(uvc_encode_task, "uvc_enc", 4096, NULL, 5,
+                                        &uvc_task, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+        uvc_task = NULL;
+    if (still && uvc_task != NULL)
+        xTaskNotifyGive(uvc_task);
+    else
+        uvc_encode();
+    return true;
 }
 
 /* The host settled on a format (ours is the only one). NOT the place to
@@ -1797,6 +1842,8 @@ static bool usb_gadget_start(const gadget_cfg_t *cfg)
 #endif
 #if TULIP_USB_UVC
     uvc_on = false;
+    while (uvc_busy)                  /* the encoder still has the buffers */
+        vTaskDelay(1);
     uvc_in_flight = false;
     if (!cfg->uvc) {
         /* the camera is off: give back its 512 KB and the window. We are
@@ -2177,21 +2224,37 @@ static mp_obj_t c_usb_sd_bdev(void)
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(c_usb_sd_bdev_obj, c_usb_sd_bdev);
 
-/* c_usb.video_tick() -> True if a frame went out. Called by tulip.py's
- * host tick right after surfer.tick(), the one moment the compose
- * buffer is complete and idle (usb_gadget.c's UVC section). A no-op
- * without a camera or a host watching. */
-static mp_obj_t c_usb_video_tick(void)
+/* c_usb.video_tick(img=None, still=False) -> True if a frame was taken.
+ * Called by tulip.py's host tick right after surfer.tick(), the moment the
+ * compose buffer is complete and idle (usb_gadget.c's UVC section). A
+ * no-op without a camera or a host watching. With an RGB565 Image, that
+ * is sent instead of the screen. It is asked for its pixels every time
+ * and never raises: a destroyed image sends nothing, since this runs in
+ * the host loop. `still` says nobody will draw in it until the next
+ * True, which lets it be encoded in the background. */
+static mp_obj_t c_usb_video_tick(size_t n_args, const mp_obj_t *args)
 {
 #if TULIP_USB_UVC
-    uint32_t before = S.uvc_frames;
-    uvc_push();
-    return mp_obj_new_bool(S.uvc_frames != before);
+    if (n_args > 0 && args[0] != mp_const_none) {
+        mp_buffer_info_t b;
+        if (!mp_get_buffer(args[0], &b, MP_BUFFER_READ))
+            return mp_const_false;
+        int stride = mp_obj_get_int(mp_load_attr(args[0], MP_QSTR_stride));
+        int w = mp_obj_get_int(mp_load_attr(args[0], MP_QSTR_w));
+        int h = mp_obj_get_int(mp_load_attr(args[0], MP_QSTR_h));
+        if (stride < w * 2 || b.len < (size_t)stride * h)
+            return mp_const_false;
+        return mp_obj_new_bool(uvc_push(b.buf, stride, w, h,
+                                        n_args > 1 && mp_obj_is_true(args[1])));
+    }
+    return mp_obj_new_bool(uvc_push(NULL, 0, 0, 0, false));
 #else
+    (void)n_args;
+    (void)args;
     return mp_const_false;
 #endif
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(c_usb_video_tick_obj, c_usb_video_tick);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(c_usb_video_tick_obj, 0, 2, c_usb_video_tick);
 
 /* c_usb.config() -> what the port offers right now, a dict: the six
  * class flags, whether the stack is up, plus the camera's quality and
